@@ -431,12 +431,19 @@ function __dump_timing() {
       `fryield=${c.frYieldCalls} calls, req=${c.frYieldRequestedMs.toFixed(0)}ms, act=${c.frYieldActualMs.toFixed(0)}ms | ` +
       `frdelay=${c.frDelayCalls} calls, req=${c.frDelayRequestedMs.toFixed(0)}ms, act=${c.frDelayActualMs.toFixed(0)}ms | ` +
       `probePost=${c.probePosts}, probePre=${c.probePres}, beacon=${c.beaconEvents}`;
-    let prevSnap = null;
-    for (let i = 0; i < __perf_marks.length; i++) {
-      const m = __perf_marks[i];
-      if (m.live) { prevSnap = m.snap; continue; }
-      logger.info(`[time] ${m.label}: +${m.dt.toFixed(0)} ms (total ${(m.t - __perf_t0).toFixed(0)} ms) | ${__perf_breakdown(m, prevSnap)}`);
-      prevSnap = m.snap;
+    // v1.0.9: the per-stage marks are ~380 DOM log lines (~0.44 s of settle
+    // time on the console). Only the one-line counters summary is printed by
+    // default; request the full breakdown with ?timingmarks=1 (or ?timing=full).
+    let detailed = false;
+    try { detailed = /(?:[?&])(?:timingmarks=1|timing=full)\b/.test(window.location.search || ''); } catch (ignore_td) {}
+    if (detailed) {
+      let prevSnap = null;
+      for (let i = 0; i < __perf_marks.length; i++) {
+        const m = __perf_marks[i];
+        if (m.live) { prevSnap = m.snap; continue; }
+        logger.info(`[time] ${m.label}: +${m.dt.toFixed(0)} ms (total ${(m.t - __perf_t0).toFixed(0)} ms) | ${__perf_breakdown(m, prevSnap)}`);
+        prevSnap = m.snap;
+      }
     }
     logger.info(counters_line);
   } catch (ignore_dump) {}

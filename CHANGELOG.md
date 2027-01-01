@@ -2,6 +2,40 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v1.0.9] - 2027-01-01
+
+### Changed
+* Faster defaults, from a 14.42 console A/B matrix (cold boot per run, logs
+  streamed off the console):
+  - `wait` default 2 ms -> 1 ms and `copywait` default 2 ms -> 1 ms in
+    `boot.fast.js` (`p12_setup_wait()` floor). `copywait` alone is only a floor
+    over `wait` (`max(wait, copywait)`), so both must move together. Measured:
+    `wait` act 545 -> 349 ms, `copywait` act 1310 -> 740-818 ms, chain
+    complete 4.38-4.47 s -> 3.65-3.67 s over 3 cold-boot runs (all pass, no
+    reclaim retry).
+  - `fryield` default 15 ms -> 10 ms in `fontranges-entry.js` (FontRanges
+    yield after an async redirect). Measured: `fryield` act 168 -> 110 ms
+    (further -58 ms; chain complete 3.60 s).
+* Timing dump is compact by default: `__dump_timing()` prints only the
+  `[time] counters:` line; the ~380 per-stage `[time]` marks (about 0.44 s of
+  DOM logging at settle) are printed only with `?timingmarks=1` (or
+  `?timing=full`, and `?timing=0` still silences everything).
+* Unchanged: exploit chain, donor/reclaim/retry logic, 500 ms handoff,
+  `elfldr` path and `ps5_autoloader/autoload.txt` payload flow, `spin=3 ms`,
+  `gpuwait=20 ms`, `frdelay=15 ms`.
+
+### Fixed
+* `resolve_kernel` direct mprotect GOT-slot fallback: the value-gap cluster
+  drops GOT values inside `[module+0x4000000, module+0x7380000)`; when KASLR
+  lands libkernel inside that window the errno-anchored cluster is empty
+  (`cE=0`), the fallback cluster lacks the mprotect slot and the chain died
+  with `STAGE_STOP|NO_MPROTECT_ENTRY` (observed on retail 14.42: 2 of 10 cold
+  boots). The fixed per-firmware slot (`0x33d0` on 14.40/14.42, `0x33b8` on
+  14.00/14.10) is now read straight from the scanned GOT page and added when
+  the cluster does not carry it; the normal path is unchanged. New
+  `LK-MPENTRY` beacon; verified on a console run where `inCluster=0` and the
+  chain completed.
+
 ## [v1.0.8] - 2026-12-31
 
 ### Added

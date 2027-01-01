@@ -215,18 +215,18 @@ function fr_sync_write_pair(addrLo, addrHi, from, to, label) {
   fr_sync_cycle({ from, to, targetLo: addrLo, targetHi: addrHi, label });
 }
 
-// Yield delay after an async redirect. Default is 15 ms.
-// restored for every firmware: the faster 3 ms tuning caused intermittent
-// failures, so fast values are opt-in through the URL only.
-//   ?fryield=<ms>  (default 15)
+// Yield delay after an async redirect. Default is 10 ms (v1.0.9; v1.0.8 used
+// 15 ms). The faster 3 ms tuning caused intermittent failures, so lower values
+// stay opt-in through the URL only.
+//   ?fryield=<ms>  (default 10)
 const FR_YIELD_MS = (function () {
   try {
     const m = /[?&]fryield=(\d+)/.exec(window.location.search || '');
-    if (!m) return 15;
+    if (!m) return 10;
     const v = Number(m[1]);
-    return Number.isFinite(v) ? Math.max(0, Math.min(500, v)) : 15;
+    return Number.isFinite(v) ? Math.max(0, Math.min(500, v)) : 10;
   } catch (e) {
-    return 15;
+    return 10;
   }
 })();
 
