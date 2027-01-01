@@ -120,13 +120,15 @@ function __diag_apply_cfg_text(t, via) {
   __diag_push('DIAG_CFG badtext via=' + (via || '?') + ' text=' + ct.slice(0, 80));
   return false;
 }
-// Config read (diag6): called from main.js right after core.js loads, before
-// any chain script is evaluated. Channel 1 is a JSONP-style <script src> to
-// the PC sink (GET /config.js, no-cors): the console's cors-mode fetch to the
-// LAN sink failed with "TypeError: Load failed" (diag5) even though the
-// no-cors sendBeacon POSTs reach the same host. Channel 2 keeps the fetch as
-// a secondary probe and records its error. Whichever delivers valid text
-// first wins; both outcomes end up in DIAG_HEADER cfg= and DIAG_CFG lines.
+// Config read (diag7): called from main.js right after core.js loads, before
+// any chain script is evaluated. The page is an AppCache master entry whose
+// manifest has FALLBACK: / /index.html, so every GET (same- or cross-origin)
+// is intercepted by AppCache and served index.html instead of reaching the
+// PC sink -- that is why diag5's cors fetch /config failed with "Load failed"
+// (fallback HTML has no CORS header) and diag6's JSONP <script src=/config.js>
+// fired onerror. POST is never intercepted by AppCache, so the config is now
+// read with a CORS POST (fetch, with XHR as a parallel fallback); the diag
+// GET probes are kept only to record what they return.
 function __diag_fetch_config() {
   const base = DIAG_SINK.replace(/\/log$/, '');
   return new Promise((resolve) => {
@@ -149,24 +151,45 @@ function __diag_fetch_config() {
     };
     __diag_cfg_rx = (t) => accept(t, 'script');
     const timer = setTimeout(() => { done('timeout'); }, 700);
+    // channel 1: POST (not intercepted by AppCache) via fetch cors.
+    try {
+      if (typeof fetch === 'function') {
+        fetch(base + '/config', { method: 'POST', body: 'cfg' }).then((r) => {
+          if (!r.ok) { notes.push('post:http' + r.status); return null; }
+          return r.text().then((t) => accept(t, 'post'));
+        }).catch((e) => {
+          notes.push('post:' + String((e && e.name) || e) + ':' + String((e && e.message) || e).slice(0, 32));
+        });
+      } else { notes.push('post:none'); }
+    } catch (e) { notes.push('post:throw'); }
+    // channel 2: POST via XHR as a parallel fallback.
+    try {
+      if (typeof XMLHttpRequest === 'function') {
+        const x = new XMLHttpRequest();
+        x.open('POST', base + '/config', true);
+        x.onload = () => { if (x.status === 200) accept(x.responseText, 'xhr'); else notes.push('xhr:http' + x.status); };
+        x.onerror = () => { notes.push('xhr:onerror'); };
+        x.send('cfg');
+      } else { notes.push('xhr:none'); }
+    } catch (e) { notes.push('xhr:throw'); }
+    // diagnostics only: the two GET transports that the AppCache fallback breaks
     try {
       const el = document.createElement('script');
       el.async = true;
-      el.onerror = () => { notes.push('script:onerror'); };
-      el.onload = () => { notes.push('script:onload'); };
+      el.onerror = () => { notes.push('scriptGet:onerror'); };
+      el.onload = () => { notes.push('scriptGet:onload'); };
       el.src = base + '/config.js?t=' + Date.now();
       (document.head || document.documentElement).appendChild(el);
-    } catch (e) { notes.push('script:throw:' + String(e).slice(0, 32)); }
+    } catch (e) { notes.push('scriptGet:throw'); }
     try {
       if (typeof fetch === 'function') {
         fetch(base + '/config', { cache: 'no-store' }).then((r) => {
-          if (!r.ok) { notes.push('fetch:http' + r.status); return null; }
-          return r.text().then((t) => accept(t, 'fetch'));
+          notes.push('getFetch:http' + r.status);
         }).catch((e) => {
-          notes.push('fetch:' + String((e && e.name) || e) + ':' + String((e && e.message) || e).slice(0, 32));
+          notes.push('getFetch:' + String((e && e.name) || e) + ':' + String((e && e.message) || e).slice(0, 24));
         });
-      } else { notes.push('fetch:none'); }
-    } catch (e) { notes.push('fetch:throw'); }
+      }
+    } catch (e) { notes.push('getFetch:throw'); }
   });
 }
 function __diag_qs() {

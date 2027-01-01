@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v1.0.8-diag7] - 2027-01-01
+
+### Changed
+* diag7 reads the PC config over **POST** instead of GET (exploit flow, handoff
+  and payload path unchanged). diag6 console run: `DIAG_CFG done state=timeout
+  notes=fetch:TypeError:Load failed;script:onerror` -- both GET transports fail
+  because the page is an AppCache master entry whose manifest ends with
+  `FALLBACK: / /index.html`, so every GET subresource (cross-origin included) is
+  answered from the cache/fallback and never reaches the LAN sink. POST is not
+  intercepted by AppCache (that is why the sendBeacon log POSTs always worked).
+  `core.js` now reads `/config` with `fetch(POST)` plus a parallel `XHR POST`
+  fallback; the two GET probes are kept only as diagnostics in `notes`.
+  Empty config still resolves immediately; timeout stays 700 ms.
+* `log_sink.py`: `POST /config` returns the first line of `config.txt`
+  (CORS, text/plain) and never appends to the run log; config/ping reads are
+  recorded in `elnino-diag/access.log` (client IP + path + value served).
+
 ## [v1.0.8-diag6] - 2027-01-01
 
 ### Changed
