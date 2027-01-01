@@ -79,6 +79,9 @@ function load_script(src) {
 async function main() {
   await load_script('src/core.js');
   logger.init();
+  if (typeof __diag_fetch_config === 'function') {
+    try { await __diag_fetch_config(); } catch (ignore_diag_cfg) {}
+  }
   mark_time('load: src/core.js');
   mark_time('main: start');
 

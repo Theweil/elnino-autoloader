@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v1.0.8-diag5] - 2027-01-01
+
+### Changed
+* diag5 fixes the diag4 config channel. On the console the synchronous XHR
+  `GET /config` never applied (`DIAG_HEADER params=-` on all 6 diag4 runs).
+  `core.js` now exposes `__diag_fetch_config()` (async `fetch`, 600 ms race,
+  `cache: 'no-store'`), awaited in `main.js` right after `core.js` loads and
+  before any chain script is evaluated. It records the outcome in
+  `DIAG_HEADER cfg=<state>` and a `DIAG_CFG ...` diag line (`ok(...)`,
+  `http404`, `err:<type>...`, `timeout`, `badtext:...`); `timing=0` from the
+  config now also re-evaluates `__perf_enabled`. Empty/missing config keeps
+  the stock defaults.
+
 ## [v1.0.8-diag4] - 2027-01-01
 
 ### Changed

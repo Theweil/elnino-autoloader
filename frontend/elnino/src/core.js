@@ -95,15 +95,57 @@ let __diag_timer = null;
 // load; e.g. "copywait=1&fryield=10&autoloaddelay=200". Appended to the URL
 // query the tuning switches parse (P12_QUERY, FR_YIELD_MS, ...).
 let __DIAG_PARAMS = '';
-try {
-  const __cx = new XMLHttpRequest();
-  __cx.open('GET', DIAG_SINK.replace(/\/log$/, '/config'), false);
-  __cx.send(null);
-  if (__cx.status === 200) {
-    const __ct = String(__cx.responseText || '').trim().split(/\r?\n/)[0];
-    if (/^[A-Za-z0-9=&_.-]{1,160}$/.test(__ct)) __DIAG_PARAMS = __ct;
+let __diag_cfg_state = 'none';
+function __diag_apply_cfg_text(t) {
+  const ct = String(t || '').trim().split(/\r?\n/)[0];
+  if (/^[A-Za-z0-9=&_.-]{1,160}$/.test(ct)) {
+    __DIAG_PARAMS = ct;
+    __diag_cfg_state = 'ok(' + ct.length + ')';
+    try { __perf_enabled = !/(?:\?|&)timing=0\b/.test(__diag_qs()); } catch (ignore_cfg_perf) {}
+    __diag_push('DIAG_CFG apply=' + ct);
+    return true;
   }
-} catch (ignore_diag_cfg) {}
+  __diag_cfg_state = 'badtext:' + ct.slice(0, 24);
+  __diag_push('DIAG_CFG badtext=' + ct.slice(0, 80));
+  return false;
+}
+// Async config fetch (diag5): called from main.js right after core.js loads,
+// before any chain script is evaluated. The diag4 synchronous XHR never took
+// effect on the console (params stayed "-"); this path records why:
+// state ends up in DIAG_HEADER cfg=... and a DIAG_CFG diag line.
+function __diag_fetch_config() {
+  const url = DIAG_SINK.replace(/\/log$/, '/config');
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = () => { if (!settled) { settled = true; resolve(); } };
+    const timer = setTimeout(() => {
+      if (!settled) { __diag_cfg_state = 'timeout'; __diag_push('DIAG_CFG timeout'); }
+      done();
+    }, 600);
+    try {
+      if (typeof fetch !== 'function') { __diag_cfg_state = 'no-fetch'; done(); return; }
+      fetch(url, { cache: 'no-store' }).then((r) => {
+        if (settled) return null;
+        if (!r.ok) { __diag_cfg_state = 'http' + r.status; __diag_push('DIAG_CFG http=' + r.status); clearTimeout(timer); done(); return null; }
+        return r.text().then((t) => {
+          if (settled) return;
+          clearTimeout(timer);
+          __diag_apply_cfg_text(t);
+          done();
+        });
+      }).catch((e) => {
+        if (settled) return;
+        __diag_cfg_state = 'err:' + String((e && e.name) || e) + ':' + String((e && e.message) || e).slice(0, 48);
+        __diag_push('DIAG_CFG ' + __diag_cfg_state);
+        clearTimeout(timer);
+        done();
+      });
+    } catch (e) {
+      __diag_cfg_state = 'throw:' + String(e).slice(0, 48);
+      done();
+    }
+  });
+}
 function __diag_qs() {
   try { return (window.location.search || '') + (__DIAG_PARAMS ? '&' + __DIAG_PARAMS : ''); } catch (e) { return ''; }
 }
@@ -181,7 +223,7 @@ function __diag_header() {
       ' fw=' + (typeof FW_VERSION !== 'undefined' ? FW_VERSION : '?') +
       ' href=' + String(location.href) + ' title=' + String(document.title) +
       ' ' + off + ' ' + geo + ' screen=' + scr + ' params=' + (__DIAG_PARAMS || '-') +
-      ' ua=' + String(navigator.userAgent));
+      ' cfg=' + (__diag_cfg_state || '?') + ' ua=' + String(navigator.userAgent));
   } catch (ignore_diag_header) {}
 }
 //#endregion
@@ -482,7 +524,7 @@ function seed_result(offset) {
 // [time] lines for all recorded steps once settle() is reached. Marks only push
 // into an array (no DOM/log work mid-run) and are printed in one batch at the end.
 // Can be silenced with ?timing=0 if ever needed.
-const __perf_enabled = (function () {
+let __perf_enabled = (function () {
   try { return !/(?:\?|&)timing=0\b/.test(typeof __diag_qs === 'function' ? __diag_qs() : (window.location.search || '')); } catch (e) { return true; }
 })();
 const __perf_t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
