@@ -16,12 +16,21 @@ jobs:
           ref: c0f9cc8ea716e6a13f8773770f46001f65ba191a
           path: y2jb
 
+      - name: Checkout our repo (override files)
+        uses: actions/checkout@v4
+        with:
+          path: ours
+
       - name: Prepare download0 directory
         run: |
           set -e
           D="download0/cache/splash_screen/aHR0cHM6Ly93d3cueW91dHViZS5jb20vdHY="
           mkdir -p "$D"
           cp -R "y2jb/download0/cache/splash_screen/aHR0cHM6Ly93d3cueW91dHViZS5jb20vdHY=/." "$D/"
+          if [ -f ours/y2jb18_override/main.js ]; then
+            cp ours/y2jb18_override/main.js "$D/main.js"
+            echo "override main.js applied"
+          fi
           ls -la "$D"
 
       - name: Create UFS2 download0.dat in FreeBSD
