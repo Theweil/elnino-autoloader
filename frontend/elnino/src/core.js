@@ -36,8 +36,13 @@ const logger = {
     }
 
     // diag build: stream the line to the PC sink (buffered until safe to send).
+    // Per-page scan [time] marks (native: p12fd-pgN) dominate the settle dump
+    // and are filtered; the remaining marks stay.
     if (typeof __diag_push === 'function') {
-      try { __diag_push(`${prefix} ${String(msg)}`); } catch (ignore_diag_log) {}
+      try {
+        const __dm = String(msg);
+        if (!/^\[time\] native: p12fd-pg\d+:/.test(__dm)) __diag_push(`${prefix} ${__dm}`);
+      } catch (ignore_diag_log) {}
     }
   },
 
@@ -113,19 +118,26 @@ function __diag_emit(chunk) {
   } catch (ignore_diag_fetch) {}
 }
 
+const DIAG_CHUNK_CHARS = 3800;
+const DIAG_CHUNKS_PER_TICK = 2;
 function __diag_flush() {
   __diag_timer = null;
   try {
-    while (__diag_queue.length) {
+    let chunks = 0;
+    // Paced flush: at most DIAG_CHUNKS_PER_TICK small beacons per tick, the
+    // rest is re-scheduled. Timer-paced ticks were always delivered during
+    // FontRanges; a synchronous burst of 30+ beacons at settle (diag2) lost
+    // all but the tail. 4 KB cap: bigger beacons (~48 KB, diag1) were dropped.
+    while (__diag_queue.length && chunks < DIAG_CHUNKS_PER_TICK) {
       let chunk = '';
-      // 4 KB chunks: PS5 WebKit silently drops large (~48 KB) keepalive
-      // beacons, which lost the whole kernel stage + [time] dump on the first
-      // diag run; 2-4 KB chunks were delivered fine during FontRanges.
-      while (__diag_queue.length && chunk.length + __diag_queue[0].length + 1 < 4000) {
+      while (__diag_queue.length && chunk.length + __diag_queue[0].length + 1 < DIAG_CHUNK_CHARS) {
         chunk += (chunk ? '\n' : '') + __diag_queue.shift();
       }
+      if (!chunk) chunk = __diag_queue.shift(); // single oversized line, send alone
       __diag_emit(chunk);
+      chunks++;
     }
+    if (__diag_queue.length) __diag_schedule();
   } catch (ignore_diag_flush) {}
 }
 
@@ -137,6 +149,8 @@ function __diag_open_sink() {
 
 function __diag_beacon(tag, d) {
   if (tag === 'LOG') return;
+  // Drop the per-page scan lines (256 pages x rounds = the bulk of the queue).
+  if (tag === 'PROBE-POST' && /^p12fd-pg\d+\|/.test(d)) return;
   __diag_push('B ' + tag + (d ? ' ' + d : ''));
 }
 
@@ -569,7 +583,7 @@ function settle(value, ok) {
   if (typeof __dump_timing === 'function') __dump_timing();
   beacon('VERDICT', value);
   flush_beacons();
-  if (typeof __diag_flush === 'function') __diag_flush();
+  if (typeof __diag_schedule === 'function') __diag_schedule();
   resolve_userland({ ok, verdict: value });
 }
 //#endregion

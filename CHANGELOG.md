@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v1.0.8-diag3] - 2027-01-01
+
+### Changed
+* diag3 on top of diag2 (exploit flow, handoff and payload path unchanged).
+* diag sink: paced 4 KB batches (at most 2 beacons per 25 ms tick; the rest
+  re-scheduled) instead of a synchronous settle burst; per-page scan noise
+  (`PROBE-POST p12fd-pgN|...` and `[time] native: p12fd-pgN` marks) no longer
+  queued. Fixes the still-missing middle of successful-run logs (diag2: seven
+  full-chain runs, all succeeded, but seq ~1100..~2200 including the `[time]`
+  dump was dropped by the browser at settle). Single oversized lines are sent
+  alone.
+
 ## [v1.0.8-diag2] - 2027-01-01
 
 ### Changed
