@@ -118,7 +118,10 @@ function __diag_flush() {
   try {
     while (__diag_queue.length) {
       let chunk = '';
-      while (__diag_queue.length && chunk.length + __diag_queue[0].length + 1 < 48000) {
+      // 4 KB chunks: PS5 WebKit silently drops large (~48 KB) keepalive
+      // beacons, which lost the whole kernel stage + [time] dump on the first
+      // diag run; 2-4 KB chunks were delivered fine during FontRanges.
+      while (__diag_queue.length && chunk.length + __diag_queue[0].length + 1 < 4000) {
         chunk += (chunk ? '\n' : '') + __diag_queue.shift();
       }
       __diag_emit(chunk);

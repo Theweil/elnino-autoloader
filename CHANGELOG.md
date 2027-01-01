@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v1.0.8-diag2] - 2027-01-01
+
+### Changed
+* diag2 on top of diag1 (exploit flow, handoff and payload path unchanged).
+* `resolve_kernel`: direct mprotect GOT slot fallback. When KASLR places
+  libkernel's GOT values inside the `[module+0x4000000, module+0x7380000)`
+  WebKit-image window, the errno-anchored cluster is empty and the chain died
+  with `STAGE_STOP|NO_MPROTECT_ENTRY` (seen on 14.42, 1 of 3 launches). The
+  fixed per-firmware mpSlot is now read straight from the scanned GOT page and
+  added back when the cluster does not carry it; new `LK-MPENTRY` beacon. The
+  path where the cluster carries the slot is unchanged.
+* diag sink: batches limited to 4 KB (large ~48 KB keepalive beacons were
+  dropped by PS5 WebKit, losing the kernel stage and `[time]` dump on
+  successful runs; `[time]` marks are now delivered).
+
 ## [v1.0.8-diag1] - 2027-01-01
 
 ### Changed
