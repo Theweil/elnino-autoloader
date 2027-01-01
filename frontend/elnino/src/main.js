@@ -136,6 +136,7 @@ async function main() {
   // Native helper modules (rop.js, call.js, arena.js, userland.js) are no
   // longer loaded; the handful of boot-path helpers live in src/core.js.
   mark_time('main: scripts loaded');
+  if (typeof __diag_header === 'function') __diag_header();
 
   const result = await fontranges_main();
   mark_time('main: chain returned');

@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v1.0.8-diag1] - 2027-01-01
+
+### Changed
+* Diagnostics-only build (`diag1`) of v1.0.8. Exploit, handoff (fixed 500 ms,
+  `?readypoll=1` still opt-in), payloads and app flow are unchanged.
+* Page log lines and beacons are streamed to a LAN log sink
+  (`elnino-diag/log_sink.py` on the PC, default `http://192.168.31.168:8000/log`).
+  Lines are queued in memory until `HANDOFF_READY` or `settle()` so the
+  heap-sensitive FontRanges phase does no network work; after that they are
+  sent in 25 ms batches with `sendBeacon` (fetch keepalive fallback).
+* A `DIAG_HEADER` line records run id, firmware, offset/geometry calibration
+  flags and user agent; `[time]` marks and the counters line are included.
+
 ## [v1.0.8] - 2026-12-31
 
 ### Added

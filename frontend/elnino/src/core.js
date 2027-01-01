@@ -34,6 +34,11 @@ const logger = {
         flush_beacons();
       } catch (ignore_beacon) {}
     }
+
+    // diag build: stream the line to the PC sink (buffered until safe to send).
+    if (typeof __diag_push === 'function') {
+      try { __diag_push(`${prefix} ${String(msg)}`); } catch (ignore_diag_log) {}
+    }
   },
 
   // Shown once per page load, the first time an error ([-]) is logged: tells the
@@ -53,6 +58,95 @@ const logger = {
 //#region log
 function log(message) {
   logger.info(String(message));
+}
+//#endregion
+
+//#region Diag sink (diag build only)
+// Stream every page log line / beacon to the PC log sink over the LAN so a
+// failed OR successful run can be collected without touching the exploit
+// flow. Lines are only queued in memory until the heap-sensitive FontRanges
+// phase hands off (HANDOFF_READY) or until settle() fires; only then are
+// they sent (25 ms batches, sendBeacon with fetch keepalive fallback), so no
+// network work happens during the heap groom. The PC side is log_sink.py.
+const DIAG_SINK = 'http://192.168.31.168:8000/log';
+const DIAG_RUN = (function () {
+  try {
+    const d = new Date();
+    const p2 = (n) => (n < 10 ? '0' : '') + n;
+    return 'r' + p2(d.getMonth() + 1) + p2(d.getDate()) + '-' + p2(d.getHours()) +
+      p2(d.getMinutes()) + p2(d.getSeconds()) + '-' +
+      Math.floor(Math.random() * 0x10000).toString(16);
+  } catch (e) {
+    return 'r0';
+  }
+})();
+let __diag_seq = 0;
+const __diag_queue = [];
+let __diag_open = false;
+let __diag_timer = null;
+
+function __diag_push(text) {
+  try {
+    const t = (typeof perf_now === 'function') ? perf_now() : 0;
+    const seq = ('00000' + (__diag_seq++)).slice(-5);
+    const s = String(text).replace(/\r?\n/g, ' \\n ');
+    __diag_queue.push(DIAG_RUN + ' ' + seq + ' ' + (t / 1000).toFixed(3) + ' ' + s);
+    if (__diag_open) __diag_schedule();
+  } catch (ignore_diag_push) {}
+}
+
+function __diag_schedule() {
+  if (__diag_timer !== null) return;
+  __diag_timer = setTimeout(__diag_flush, 25);
+}
+
+function __diag_emit(chunk) {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
+      if (navigator.sendBeacon(DIAG_SINK, chunk)) return;
+    }
+  } catch (ignore_diag_beacon) {}
+  try {
+    if (typeof fetch === 'function') {
+      fetch(DIAG_SINK, { method: 'POST', mode: 'no-cors', body: chunk, keepalive: true }).catch(() => {});
+    }
+  } catch (ignore_diag_fetch) {}
+}
+
+function __diag_flush() {
+  __diag_timer = null;
+  try {
+    while (__diag_queue.length) {
+      let chunk = '';
+      while (__diag_queue.length && chunk.length + __diag_queue[0].length + 1 < 48000) {
+        chunk += (chunk ? '\n' : '') + __diag_queue.shift();
+      }
+      __diag_emit(chunk);
+    }
+  } catch (ignore_diag_flush) {}
+}
+
+function __diag_open_sink() {
+  if (__diag_open) return;
+  __diag_open = true;
+  if (__diag_queue.length) __diag_schedule();
+}
+
+function __diag_beacon(tag, d) {
+  if (tag === 'LOG') return;
+  __diag_push('B ' + tag + (d ? ' ' + d : ''));
+}
+
+function __diag_header() {
+  try {
+    const off = (typeof OFFSETS !== 'undefined') ? ('offCal=' + (OFFSETS.calibrated ? 1 : 0)) : 'offCal=?';
+    const geo = (typeof GEOMETRY !== 'undefined') ? ('geoCal=' + (GEOMETRY.calibrated ? 1 : 0)) : 'geoCal=?';
+    const scr = (typeof screen !== 'undefined') ? (screen.width + 'x' + screen.height) : '?';
+    __diag_push('DIAG_HEADER run=' + DIAG_RUN +
+      ' fw=' + (typeof FW_VERSION !== 'undefined' ? FW_VERSION : '?') +
+      ' href=' + String(location.href) + ' title=' + String(document.title) +
+      ' ' + off + ' ' + geo + ' screen=' + scr + ' ua=' + String(navigator.userAgent));
+  } catch (ignore_diag_header) {}
 }
 //#endregion
 
@@ -113,6 +207,9 @@ function screen_step(tag, data) {
     if (tag === 'LOG') return; // already printed by logger; avoid re-entry
 
     const d = String(data == null ? '' : data);
+    if (typeof __diag_beacon === 'function') {
+      try { __diag_beacon(tag, d); } catch (ignore_diag_beacon) {}
+    }
     // PROBE-POST / PROBE-PRE carry the real step name in the data (before '|').
     const key = tag === 'PROBE-POST' || tag === 'PROBE-PRE' ? d.split('|')[0] : tag;
     const failed = tag === 'ABORT' || tag === 'REJECT' || /\bok=0\b|fail|panic|refuse/i.test(d);
@@ -145,7 +242,10 @@ function screen_step(tag, data) {
     // It starts only after the heap-sensitive FontRanges phase hands off to
     // native (DOM logging during the heap groom breaks the observer lookup);
     // ?liveall=1 enables it from the start, ?livedetail=0 disables it.
-    if (key === 'HANDOFF_READY') __live_detail_on = true;
+    if (key === 'HANDOFF_READY') {
+      __live_detail_on = true;
+      __diag_open_sink();
+    }
     if (__LIVE_DETAIL && __live_detail_on && (tag === 'PROBE-POST' || tag === 'PROBE-PRE') && d) {
       try { logger.info(`[probe] ${d}`); } catch (ignore_live_probe) {}
     }
@@ -462,9 +562,11 @@ function fields(data) {
 function settle(value, ok) {
   if (terminal) return;
   terminal = true;
+  if (typeof __diag_open_sink === 'function') __diag_open_sink();
   if (typeof __dump_timing === 'function') __dump_timing();
   beacon('VERDICT', value);
   flush_beacons();
+  if (typeof __diag_flush === 'function') __diag_flush();
   resolve_userland({ ok, verdict: value });
 }
 //#endregion
