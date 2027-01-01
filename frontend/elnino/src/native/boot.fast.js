@@ -8,7 +8,7 @@ window.__PS5_FAST_BOOT = true;
 //   ?spin=<ms>     cap for p12fdSpin() busy-wait calls (default 3 ms; 0 caused P12FD_PIPE_SLOT_FAIL)
 //   ?gpuwait=<ms>  the one long GPU DMA completion wait (default 20 ms)
 const P12_QUERY = (function () {
-  try { return window.location.search || ''; } catch (e) { return ''; }
+  try { return (typeof __diag_qs === 'function') ? __diag_qs() : (window.location.search || ''); } catch (e) { return ''; }
 })();
 function p12_query_ms(name, fallback) {
   const m = new RegExp('[?&]' + name + '=(\\d+)').exec(P12_QUERY);

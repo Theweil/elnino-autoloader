@@ -90,6 +90,24 @@ const __diag_queue = [];
 let __diag_open = false;
 let __diag_timer = null;
 
+// Parameter override channel (diag4): the PC sink serves /config (config.txt
+// next to log_sink.py). Read once, synchronously, before the chain scripts
+// load; e.g. "copywait=1&fryield=10&autoloaddelay=200". Appended to the URL
+// query the tuning switches parse (P12_QUERY, FR_YIELD_MS, ...).
+let __DIAG_PARAMS = '';
+try {
+  const __cx = new XMLHttpRequest();
+  __cx.open('GET', DIAG_SINK.replace(/\/log$/, '/config'), false);
+  __cx.send(null);
+  if (__cx.status === 200) {
+    const __ct = String(__cx.responseText || '').trim().split(/\r?\n/)[0];
+    if (/^[A-Za-z0-9=&_.-]{1,160}$/.test(__ct)) __DIAG_PARAMS = __ct;
+  }
+} catch (ignore_diag_cfg) {}
+function __diag_qs() {
+  try { return (window.location.search || '') + (__DIAG_PARAMS ? '&' + __DIAG_PARAMS : ''); } catch (e) { return ''; }
+}
+
 function __diag_push(text) {
   try {
     const t = (typeof perf_now === 'function') ? perf_now() : 0;
@@ -162,7 +180,8 @@ function __diag_header() {
     __diag_push('DIAG_HEADER run=' + DIAG_RUN +
       ' fw=' + (typeof FW_VERSION !== 'undefined' ? FW_VERSION : '?') +
       ' href=' + String(location.href) + ' title=' + String(document.title) +
-      ' ' + off + ' ' + geo + ' screen=' + scr + ' ua=' + String(navigator.userAgent));
+      ' ' + off + ' ' + geo + ' screen=' + scr + ' params=' + (__DIAG_PARAMS || '-') +
+      ' ua=' + String(navigator.userAgent));
   } catch (ignore_diag_header) {}
 }
 //#endregion
@@ -213,7 +232,7 @@ const SCREEN_STEPS = [
 ];
 
 // Live detailed streaming is opt-in: DOM logging during the exploit can disturb heap/timing.
-const __LIVE_DETAIL = (function () { try { return /(?:\?|&)(?:livedetail|liveall)=1\b/.test(window.location.search || ''); } catch (e) { return false; } })();
+const __LIVE_DETAIL = (function () { try { return /(?:\?|&)(?:livedetail|liveall)=1\b/.test(typeof __diag_qs === 'function' ? __diag_qs() : (window.location.search || '')); } catch (e) { return false; } })();
 let __live_detail_on = false;
 try { if (/(?:\?|&)liveall=1\b/.test(window.location.search || '')) __live_detail_on = true; } catch (e) {}
 const screen_shown = new Set();
@@ -464,7 +483,7 @@ function seed_result(offset) {
 // into an array (no DOM/log work mid-run) and are printed in one batch at the end.
 // Can be silenced with ?timing=0 if ever needed.
 const __perf_enabled = (function () {
-  try { return !/(?:\?|&)timing=0\b/.test(window.location.search || ''); } catch (e) { return true; }
+  try { return !/(?:\?|&)timing=0\b/.test(typeof __diag_qs === 'function' ? __diag_qs() : (window.location.search || '')); } catch (e) { return true; }
 })();
 const __perf_t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
 const __perf_marks = [];

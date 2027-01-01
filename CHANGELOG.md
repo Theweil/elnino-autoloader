@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v1.0.8-diag4] - 2027-01-01
+
+### Changed
+* diag4 on top of diag3 (exploit flow, handoff and payload path unchanged).
+* PC-delivered parameter override: `core.js` reads `GET /config` from the log
+  sink once, synchronously, before any chain script loads (first line of
+  `elnino-diag/config.txt`, e.g. `copywait=1&fryield=10&autoloaddelay=200`)
+  and appends it to the query string used by the tuning switches
+  (`P12_QUERY` wait/copywait/spin/gpuwait, FontRanges fryield/frdelay, main.js
+  `autoloaddelay`/`noautoload`, `timing=0`, `livedetail`). Empty/missing
+  config keeps the stock v1.0.8 defaults. `DIAG_HEADER` records `params=`.
+* `log_sink.py`: new `GET /config` endpoint serving `config.txt`.
+
 ## [v1.0.8-diag3] - 2027-01-01
 
 ### Changed

@@ -221,7 +221,7 @@ function fr_sync_write_pair(addrLo, addrHi, from, to, label) {
 //   ?fryield=<ms>  (default 15)
 const FR_YIELD_MS = (function () {
   try {
-    const m = /[?&]fryield=(\d+)/.exec(window.location.search || '');
+    const m = /[?&]fryield=(\d+)/.exec((typeof __diag_qs === 'function' ? __diag_qs() : window.location.search) || '');
     if (!m) return 15;
     const v = Number(m[1]);
     return Number.isFinite(v) ? Math.max(0, Math.min(500, v)) : 15;
@@ -234,7 +234,7 @@ const FR_YIELD_MS = (function () {
 //   ?frdelay=<ms> / ?frstagedelay=<ms>  (default 15)
 const FR_STAGE_DELAY_MS = (function () {
   try {
-    const m = /[?&]fr(?:stage)?delay=(\d+)/.exec(window.location.search || '');
+    const m = /[?&]fr(?:stage)?delay=(\d+)/.exec((typeof __diag_qs === 'function' ? __diag_qs() : window.location.search) || '');
     if (!m) return 15;
     const v = Number(m[1]);
     return Number.isFinite(v) ? Math.max(0, Math.min(500, v)) : 15;

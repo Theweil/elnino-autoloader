@@ -161,7 +161,7 @@ async function main() {
     // Diagnostic switches: ?noautoload=1 (or ?nopld=1) skips the handoff and
     // leaves the console on this page; ?autoloaddelay=<ms> (or ?plddelay=<ms>)
     // forces a fixed wait; ?autoload=<url> overrides the payload ELF URL.
-    const params = new URLSearchParams(window.location.search || '');
+    const params = new URLSearchParams((typeof __diag_qs === 'function' ? __diag_qs() : window.location.search) || '');
     const probeFetch = (url, timeoutMs) => new Promise((resolve, reject) => {
       let settled = false;
       let controller = null;
