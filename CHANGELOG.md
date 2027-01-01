@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v1.0.8-diag6] - 2027-01-01
+
+### Changed
+* diag6 fixes the config channel transport (exploit flow, handoff and payload
+  path unchanged). diag5's async `fetch` to the LAN sink failed on the console
+  with `TypeError: Load failed` (`DIAG_HEADER ... cfg=err:TypeError:Load failed`,
+  `params=-`) although the no-cors `sendBeacon` POSTs reach the same host.
+  `core.js` now reads the config over a JSONP-style `<script src>` to
+  `GET /config.js` (no-cors) as channel 1 and keeps `fetch /config` as a
+  secondary probe that records its error; the first valid delivery wins.
+  Empty `config.txt` resolves immediately to stock defaults
+  (`cfg=script-empty`); failures end as `script-onerror` / `fetch:...` /
+  `timeout`, and every outcome is reported in `DIAG_HEADER cfg=` and a
+  `DIAG_CFG done state=... notes=...` line.
+* `log_sink.py`: new `GET /config.js` route returning
+  `window.__diag_cfg_script("<config>")`; both `/config` and `/config.js`
+  print the served value to the sink console.
+
 ## [v1.0.8-diag5] - 2027-01-01
 
 ### Changed

@@ -96,54 +96,77 @@ let __diag_timer = null;
 // query the tuning switches parse (P12_QUERY, FR_YIELD_MS, ...).
 let __DIAG_PARAMS = '';
 let __diag_cfg_state = 'none';
-function __diag_apply_cfg_text(t) {
+let __diag_cfg_rx = null;
+try {
+  window.__diag_cfg_script = function (t) { if (__diag_cfg_rx) __diag_cfg_rx(String(t)); };
+} catch (ignore_cfg_cb) {}
+function __diag_apply_cfg_text(t, via) {
   const ct = String(t || '').trim().split(/\r?\n/)[0];
-  if (/^[A-Za-z0-9=&_.-]{1,160}$/.test(ct)) {
-    __DIAG_PARAMS = ct;
-    __diag_cfg_state = 'ok(' + ct.length + ')';
-    try { __perf_enabled = !/(?:\?|&)timing=0\b/.test(__diag_qs()); } catch (ignore_cfg_perf) {}
-    __diag_push('DIAG_CFG apply=' + ct);
+  if (ct === '') {
+    // empty config.txt = stock v1.0.8 defaults; valid, resolves immediately
+    __DIAG_PARAMS = '';
+    __diag_cfg_state = (via || '?') + '-empty';
+    __diag_push('DIAG_CFG empty via=' + (via || '?'));
     return true;
   }
-  __diag_cfg_state = 'badtext:' + ct.slice(0, 24);
-  __diag_push('DIAG_CFG badtext=' + ct.slice(0, 80));
+  if (/^[A-Za-z0-9=&_.-]{1,160}$/.test(ct)) {
+    __DIAG_PARAMS = ct;
+    __diag_cfg_state = (via || '?') + '-ok(' + ct.length + ')';
+    try { __perf_enabled = !/(?:\?|&)timing=0\b/.test(__diag_qs()); } catch (ignore_cfg_perf) {}
+    __diag_push('DIAG_CFG apply=' + ct + ' via=' + (via || '?'));
+    return true;
+  }
+  __diag_cfg_state = (via || '?') + '-badtext:' + ct.slice(0, 24);
+  __diag_push('DIAG_CFG badtext via=' + (via || '?') + ' text=' + ct.slice(0, 80));
   return false;
 }
-// Async config fetch (diag5): called from main.js right after core.js loads,
-// before any chain script is evaluated. The diag4 synchronous XHR never took
-// effect on the console (params stayed "-"); this path records why:
-// state ends up in DIAG_HEADER cfg=... and a DIAG_CFG diag line.
+// Config read (diag6): called from main.js right after core.js loads, before
+// any chain script is evaluated. Channel 1 is a JSONP-style <script src> to
+// the PC sink (GET /config.js, no-cors): the console's cors-mode fetch to the
+// LAN sink failed with "TypeError: Load failed" (diag5) even though the
+// no-cors sendBeacon POSTs reach the same host. Channel 2 keeps the fetch as
+// a secondary probe and records its error. Whichever delivers valid text
+// first wins; both outcomes end up in DIAG_HEADER cfg= and DIAG_CFG lines.
 function __diag_fetch_config() {
-  const url = DIAG_SINK.replace(/\/log$/, '/config');
+  const base = DIAG_SINK.replace(/\/log$/, '');
   return new Promise((resolve) => {
     let settled = false;
-    const done = () => { if (!settled) { settled = true; resolve(); } };
-    const timer = setTimeout(() => {
-      if (!settled) { __diag_cfg_state = 'timeout'; __diag_push('DIAG_CFG timeout'); }
-      done();
-    }, 600);
+    let state_set = false;
+    const notes = [];
+    const done = (how) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      __diag_cfg_rx = null;
+      if (!state_set) __diag_cfg_state = how;
+      __diag_push('DIAG_CFG done state=' + __diag_cfg_state + ' notes=' + (notes.join(';') || '-'));
+      resolve();
+    };
+    const accept = (t, via) => {
+      if (settled) return;
+      if (__diag_apply_cfg_text(t, via)) { state_set = true; done((via || '?') + ':ok'); }
+      else notes.push((via || '?') + ':badtext');
+    };
+    __diag_cfg_rx = (t) => accept(t, 'script');
+    const timer = setTimeout(() => { done('timeout'); }, 700);
     try {
-      if (typeof fetch !== 'function') { __diag_cfg_state = 'no-fetch'; done(); return; }
-      fetch(url, { cache: 'no-store' }).then((r) => {
-        if (settled) return null;
-        if (!r.ok) { __diag_cfg_state = 'http' + r.status; __diag_push('DIAG_CFG http=' + r.status); clearTimeout(timer); done(); return null; }
-        return r.text().then((t) => {
-          if (settled) return;
-          clearTimeout(timer);
-          __diag_apply_cfg_text(t);
-          done();
+      const el = document.createElement('script');
+      el.async = true;
+      el.onerror = () => { notes.push('script:onerror'); };
+      el.onload = () => { notes.push('script:onload'); };
+      el.src = base + '/config.js?t=' + Date.now();
+      (document.head || document.documentElement).appendChild(el);
+    } catch (e) { notes.push('script:throw:' + String(e).slice(0, 32)); }
+    try {
+      if (typeof fetch === 'function') {
+        fetch(base + '/config', { cache: 'no-store' }).then((r) => {
+          if (!r.ok) { notes.push('fetch:http' + r.status); return null; }
+          return r.text().then((t) => accept(t, 'fetch'));
+        }).catch((e) => {
+          notes.push('fetch:' + String((e && e.name) || e) + ':' + String((e && e.message) || e).slice(0, 32));
         });
-      }).catch((e) => {
-        if (settled) return;
-        __diag_cfg_state = 'err:' + String((e && e.name) || e) + ':' + String((e && e.message) || e).slice(0, 48);
-        __diag_push('DIAG_CFG ' + __diag_cfg_state);
-        clearTimeout(timer);
-        done();
-      });
-    } catch (e) {
-      __diag_cfg_state = 'throw:' + String(e).slice(0, 48);
-      done();
-    }
+      } else { notes.push('fetch:none'); }
+    } catch (e) { notes.push('fetch:throw'); }
   });
 }
 function __diag_qs() {
